@@ -9,6 +9,7 @@ import {
   ShoppingBasket,
   Share2,
   FileUp,
+  Scale,
 } from 'lucide-react';
 import { CatalogProduct, CartEntry, ExportLineItem } from '../types';
 import { formatQty, getEffectiveBrand } from '../utils/exportUtils';
@@ -25,6 +26,7 @@ interface SummaryPanelProps {
   onExportPdf: () => void;
   onExportExcel: () => void;
   onImportPdf: () => void;
+  onOpenCompare: () => void;
   onPrint: () => void;
   onClearList: () => void;
   onGoToCatalog?: () => void;
@@ -43,6 +45,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
   onExportPdf,
   onExportExcel,
   onImportPdf,
+  onOpenCompare,
   onPrint,
   onClearList,
   onGoToCatalog,
@@ -115,6 +118,16 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
             <FileSpreadsheet className="w-4 h-4 shrink-0" />
             <span>Excel y enviar por WhatsApp</span>
             <Share2 className="w-3.5 h-3.5 opacity-80 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            disabled={totalProducts === 0}
+            onClick={onOpenCompare}
+            className="w-full min-h-[46px] px-4 rounded-xl bg-white border border-[#CFD6D0] text-[#141916] text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#F5F7F4] disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all whitespace-nowrap"
+          >
+            <Scale className="w-4 h-4 text-[#0057B8] shrink-0" />
+            <span>Comparar Lider vs Santa Isabel</span>
           </button>
         </div>
 

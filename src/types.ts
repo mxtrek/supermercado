@@ -31,3 +31,16 @@ export interface ExportLineItem {
 
 export type ExportFormat = 'pdf' | 'excel';
 export type MobileTab = 'catalog' | 'list';
+
+export interface SupermarketPriceEntry {
+  liderPrice: number | null;
+  santaIsabelPrice: number | null;
+  liderNote?: string;
+  santaIsabelNote?: string;
+  updatedAt?: string;
+}
+
+export interface GroundedSource {
+  url: string;
+  title?: string;
+}

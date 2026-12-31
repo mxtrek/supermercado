@@ -8,6 +8,7 @@ import {
   FileText,
   FileSpreadsheet,
   FileUp,
+  Scale,
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import {
   CartEntry,
   ExportFormat,
   MobileTab,
+  SupermarketPriceEntry,
 } from './types';
 import {
   buildExportItems,
@@ -35,11 +37,13 @@ import { AddProductSheet } from './components/AddProductSheet';
 import { ExportWhatsAppSheet } from './components/ExportWhatsAppSheet';
 import { PdfPreviewSheet } from './components/PdfPreviewSheet';
 import { ImportPdfSheet } from './components/ImportPdfSheet';
+import { PriceCompareSheet } from './components/PriceCompareSheet';
 import { PrintSheet } from './components/PrintSheet';
 
 const STORAGE_KEY_ENTRIES = 'misuper_entries_v1';
 const STORAGE_KEY_CUSTOM = 'misuper_custom_products_v1';
 const STORAGE_KEY_TITLE = 'misuper_list_title_v1';
+const STORAGE_KEY_PRICES = 'misuper_prices_v1';
 
 function normalizeText(value: string): string {
   return value
@@ -82,6 +86,13 @@ export default function App() {
   const [listTitle, setListTitle] = useState<string>(() =>
     loadFromStorage<string>(STORAGE_KEY_TITLE, 'Lista de Supermercado')
   );
+  const [prices, setPrices] = useState<Record<string, SupermarketPriceEntry>>(
+    () =>
+      loadFromStorage<Record<string, SupermarketPriceEntry>>(
+        STORAGE_KEY_PRICES,
+        {}
+      )
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('Todas');
@@ -89,6 +100,7 @@ export default function App() {
   const [mobileTab, setMobileTab] = useState<MobileTab>('catalog');
   const [excelIncludeAll, setExcelIncludeAll] = useState(false);
   const [isAddSheetOpen, setIsAddSheetOpen] = useState(false);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [exportModal, setExportModal] = useState<ExportModalState>({
@@ -122,6 +134,14 @@ export default function App() {
     parsed: null,
   });
   const pdfFileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_PRICES, JSON.stringify(prices));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [prices]);
 
   useEffect(() => {
     try {
@@ -625,6 +645,87 @@ export default function App() {
     window.print();
   }, [selectedItems.length, showToast]);
 
+  const handleOpenCompare = useCallback(() => {
+    if (selectedItems.length === 0) {
+      showToast(
+        'Agrega al menos un producto para comparar precios',
+        'warning'
+      );
+      return;
+    }
+    setIsCompareOpen(true);
+  }, [selectedItems.length, showToast]);
+
+  const handleUpdatePrice = useCallback(
+    (
+      productId: string,
+      store: 'lider' | 'santaIsabel',
+      value: number | null,
+      note?: string
+    ) => {
+      setPrices((prev) => {
+        const current = prev[productId] ?? {
+          liderPrice: null,
+          santaIsabelPrice: null,
+        };
+        return {
+          ...prev,
+          [productId]: {
+            ...current,
+            ...(store === 'lider'
+              ? {
+                  liderPrice: value,
+                  ...(note !== undefined ? { liderNote: note } : {}),
+                }
+              : {
+                  santaIsabelPrice: value,
+                  ...(note !== undefined ? { santaIsabelNote: note } : {}),
+                }),
+            updatedAt: new Date().toISOString(),
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const handleBatchUpdatePrices = useCallback(
+    (
+      updates: Array<{
+        id: string;
+        liderPrice: number | null;
+        santaIsabelPrice: number | null;
+        liderNote?: string;
+        santaIsabelNote?: string;
+      }>
+    ) => {
+      setPrices((prev) => {
+        const next = { ...prev };
+        const now = new Date().toISOString();
+        for (const u of updates) {
+          const current = next[u.id] ?? {
+            liderPrice: null,
+            santaIsabelPrice: null,
+          };
+          next[u.id] = {
+            liderPrice: u.liderPrice ?? current.liderPrice,
+            santaIsabelPrice: u.santaIsabelPrice ?? current.santaIsabelPrice,
+            liderNote: u.liderNote ?? current.liderNote,
+            santaIsabelNote: u.santaIsabelNote ?? current.santaIsabelNote,
+            updatedAt: now,
+          };
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleClearPrices = useCallback(() => {
+    setPrices({});
+    showToast('Se borraron los precios guardados', 'info');
+  }, [showToast]);
+
   const totalUnits = useMemo(
     () => selectedItems.reduce((sum, item) => sum + item.quantity, 0),
     [selectedItems]
@@ -846,14 +947,25 @@ export default function App() {
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleOpenPdfPicker}
-                  className="min-h-[36px] px-2.5 rounded-lg bg-white border border-[#DCE1DC] text-xs font-semibold text-[#157A4C] hover:bg-[#F2F9F5] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <FileUp className="w-3.5 h-3.5 shrink-0" />
-                  <span>Cargar PDF</span>
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleOpenCompare}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-white border border-[#DCE1DC] text-xs font-semibold text-[#0057B8] hover:bg-[#EFF5FC] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <Scale className="w-3.5 h-3.5 shrink-0" />
+                    <span>Comparar $</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenPdfPicker}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-white border border-[#DCE1DC] text-xs font-semibold text-[#157A4C] hover:bg-[#F2F9F5] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <FileUp className="w-3.5 h-3.5 shrink-0" />
+                    <span>Cargar PDF</span>
+                  </button>
+                </div>
               </div>
 
               {/* Grouped Product List */}
@@ -950,6 +1062,7 @@ export default function App() {
                 onExportPdf={() => handleExport('pdf')}
                 onExportExcel={() => handleExport('excel')}
                 onImportPdf={handleOpenPdfPicker}
+                onOpenCompare={handleOpenCompare}
                 onPrint={handlePrint}
                 onClearList={handleClearList}
                 onGoToCatalog={() => setMobileTab('catalog')}
@@ -1086,6 +1199,18 @@ export default function App() {
           onClose={() =>
             setImportModal({ isOpen: false, filename: '', parsed: null })
           }
+        />
+
+        {/* Lider vs Santa Isabel Price Comparison Sheet */}
+        <PriceCompareSheet
+          isOpen={isCompareOpen}
+          listTitle={listTitle}
+          items={selectedItems}
+          prices={prices}
+          onUpdatePrice={handleUpdatePrice}
+          onBatchUpdatePrices={handleBatchUpdatePrices}
+          onClearPrices={handleClearPrices}
+          onClose={() => setIsCompareOpen(false)}
         />
 
         {/* WhatsApp Export Handoff Sheet (for Excel fallback) */}
