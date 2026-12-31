@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   Search,
   X,
@@ -7,6 +7,7 @@ import {
   ListChecks,
   FileText,
   FileSpreadsheet,
+  FileUp,
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
@@ -27,11 +28,13 @@ import {
   triggerFileDownload,
   formatQty,
 } from './utils/exportUtils';
+import { parsePdfShoppingList, ParsedPdfResult } from './utils/pdfImport';
 import { ProductRow } from './components/ProductRow';
 import { SummaryPanel } from './components/SummaryPanel';
 import { AddProductSheet } from './components/AddProductSheet';
 import { ExportWhatsAppSheet } from './components/ExportWhatsAppSheet';
 import { PdfPreviewSheet } from './components/PdfPreviewSheet';
+import { ImportPdfSheet } from './components/ImportPdfSheet';
 import { PrintSheet } from './components/PrintSheet';
 
 const STORAGE_KEY_ENTRIES = 'misuper_entries_v1';
@@ -109,6 +112,16 @@ export default function App() {
     whatsappUrl: '',
     whatsappText: '',
   });
+  const [importModal, setImportModal] = useState<{
+    isOpen: boolean;
+    filename: string;
+    parsed: ParsedPdfResult | null;
+  }>({
+    isOpen: false,
+    filename: '',
+    parsed: null,
+  });
+  const pdfFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
@@ -423,7 +436,10 @@ export default function App() {
       setIsExporting(true);
       try {
         if (format === 'pdf') {
-          const { file } = createPdfFile(exportItems, listTitle);
+          const { file } = createPdfFile(exportItems, listTitle, {
+            entries,
+            customProducts,
+          });
           const whatsappText = buildWhatsAppText(
             exportItems,
             listTitle,
@@ -468,7 +484,124 @@ export default function App() {
         setIsExporting(false);
       }
     },
-    [allProducts, entries, excelIncludeAll, listTitle, selectedItems, showToast]
+    [
+      allProducts,
+      customProducts,
+      entries,
+      excelIncludeAll,
+      listTitle,
+      selectedItems,
+      showToast,
+    ]
+  );
+
+  const handleOpenPdfPicker = useCallback(() => {
+    pdfFileInputRef.current?.click();
+  }, []);
+
+  const handlePdfFileSelected = useCallback(
+    async (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+
+      try {
+        const parsed = await parsePdfShoppingList(file, INITIAL_PRODUCTS);
+        if (!parsed || (parsed.buyItems.length === 0 && parsed.doNotBuyIds.length === 0)) {
+          showToast(
+            'No se encontraron productos de Mi Super en ese PDF',
+            'warning'
+          );
+          return;
+        }
+
+        setImportModal({
+          isOpen: true,
+          filename: file.name,
+          parsed,
+        });
+      } catch {
+        showToast('No se pudo leer el archivo PDF seleccionado', 'warning');
+      }
+    },
+    [showToast]
+  );
+
+  const handleConfirmPdfImport = useCallback(
+    (markRestAsDoNotBuy: boolean) => {
+      const parsed = importModal.parsed;
+      if (!parsed) return;
+
+      if (parsed.listTitle) {
+        setListTitle(parsed.listTitle);
+      }
+
+      // Merge any custom products from the PDF into customProducts
+      const nextCustomProducts = [...customProducts];
+      const existingCustomIds = new Set(customProducts.map((p) => p.id));
+      for (const cp of parsed.customProducts) {
+        if (!existingCustomIds.has(cp.id)) {
+          nextCustomProducts.push(cp);
+          existingCustomIds.add(cp.id);
+        }
+      }
+      setCustomProducts(nextCustomProducts);
+
+      const mergedCatalog = [...INITIAL_PRODUCTS, ...nextCustomProducts];
+      const catalogMap = new Map<string, CatalogProduct>();
+      for (const p of mergedCatalog) {
+        catalogMap.set(p.id, p);
+      }
+
+      const buyIdSet = new Set(parsed.buyItems.map((b) => b.productId));
+      const savedSkipSet = new Set(parsed.doNotBuyIds);
+      const nextEntries: Record<string, CartEntry> = {};
+
+      for (const item of parsed.buyItems) {
+        const product = catalogMap.get(item.productId);
+        if (!product) continue;
+        nextEntries[item.productId] = {
+          productId: item.productId,
+          quantity: item.quantity,
+          selectedBrand: item.selectedBrand ?? product.defaultBrand,
+          customBrand: item.customBrand ?? '',
+          useCustomBrand: Boolean(item.useCustomBrand),
+          note: item.note ?? '',
+          doNotBuy: false,
+        };
+      }
+
+      for (const product of mergedCatalog) {
+        if (buyIdSet.has(product.id)) continue;
+        if (markRestAsDoNotBuy || savedSkipSet.has(product.id)) {
+          nextEntries[product.id] = {
+            productId: product.id,
+            quantity: 0,
+            selectedBrand: product.defaultBrand,
+            customBrand: '',
+            useCustomBrand: false,
+            note: '',
+            doNotBuy: true,
+          };
+        }
+      }
+
+      setEntries(nextEntries);
+      setImportModal({ isOpen: false, filename: '', parsed: null });
+      setStatusFilter('all');
+      setActiveCategory('Todas');
+      setMobileTab('catalog');
+
+      const redCount = markRestAsDoNotBuy
+        ? Math.max(0, mergedCatalog.length - parsed.buyItems.length)
+        : parsed.doNotBuyIds.length;
+
+      showToast(
+        `Lista cargada: ${parsed.buyItems.length} para comprar y ${redCount} en no comprar`,
+        'success'
+      );
+    },
+    [importModal.parsed, customProducts, showToast]
   );
 
   const handleSharePreviewedPdf = useCallback(async () => {
@@ -694,22 +827,33 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Mobile Quiet Summary Strip */}
-              <div className="flex items-center justify-between px-1 text-xs text-[#5A655E]">
-                <span>
-                  Mostrando{' '}
-                  <strong className="font-mono text-[#141916] tabular-nums">
-                    {filteredProducts.length}
-                  </strong>{' '}
-                  productos
-                </span>
-                <span className="lg:hidden">
-                  En tu lista:{' '}
-                  <strong className="font-mono text-[#157A4C] tabular-nums">
-                    {selectedItems.length}
-                  </strong>{' '}
-                  ({formatQty(totalUnits)} u.)
-                </span>
+              {/* Mobile Quiet Summary Strip + Cargar PDF */}
+              <div className="flex items-center justify-between gap-2 px-1 text-xs text-[#5A655E]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span>
+                    Mostrando{' '}
+                    <strong className="font-mono text-[#141916] tabular-nums">
+                      {filteredProducts.length}
+                    </strong>
+                  </span>
+                  <span className="lg:hidden" aria-hidden="true">·</span>
+                  <span className="lg:hidden truncate">
+                    Lista:{' '}
+                    <strong className="font-mono text-[#157A4C] tabular-nums">
+                      {selectedItems.length}
+                    </strong>{' '}
+                    ({formatQty(totalUnits)} u.)
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleOpenPdfPicker}
+                  className="min-h-[36px] px-2.5 rounded-lg bg-white border border-[#DCE1DC] text-xs font-semibold text-[#157A4C] hover:bg-[#F2F9F5] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <FileUp className="w-3.5 h-3.5 shrink-0" />
+                  <span>Cargar PDF</span>
+                </button>
               </div>
 
               {/* Grouped Product List */}
@@ -805,6 +949,7 @@ export default function App() {
                 onQuantityChange={handleQuantityChange}
                 onExportPdf={() => handleExport('pdf')}
                 onExportExcel={() => handleExport('excel')}
+                onImportPdf={handleOpenPdfPicker}
                 onPrint={handlePrint}
                 onClearList={handleClearList}
                 onGoToCatalog={() => setMobileTab('catalog')}
@@ -918,6 +1063,28 @@ export default function App() {
           onPrint={handlePrint}
           onClose={() =>
             setPdfPreview((prev) => ({ ...prev, isOpen: false }))
+          }
+        />
+
+        {/* Hidden PDF File Input */}
+        <input
+          ref={pdfFileInputRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          onChange={handlePdfFileSelected}
+          className="hidden"
+          aria-hidden="true"
+        />
+
+        {/* Import PDF Confirmation Sheet */}
+        <ImportPdfSheet
+          isOpen={importModal.isOpen}
+          filename={importModal.filename}
+          parsed={importModal.parsed}
+          totalCatalogCount={INITIAL_PRODUCTS.length}
+          onConfirm={handleConfirmPdfImport}
+          onClose={() =>
+            setImportModal({ isOpen: false, filename: '', parsed: null })
           }
         />
 

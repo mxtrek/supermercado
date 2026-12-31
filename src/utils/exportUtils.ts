@@ -2,6 +2,11 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { CatalogProduct, CartEntry, ExportLineItem } from '../types';
+import {
+  EmbeddedPdfPayload,
+  PDF_METADATA_PREFIX,
+  encodeUtf8Base64,
+} from './pdfImport';
 
 export function formatQty(value: number): string {
   if (!Number.isFinite(value)) return '0';
@@ -122,9 +127,15 @@ export function getWhatsAppUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
+export interface PdfSnapshotOptions {
+  entries: Record<string, CartEntry>;
+  customProducts: CatalogProduct[];
+}
+
 export function createPdfFile(
   items: ExportLineItem[],
-  listTitle: string
+  listTitle: string,
+  snapshot?: PdfSnapshotOptions
 ): { file: File; filename: string } {
   const { fileDate, displayDate } = getTodayStamp();
   const title = listTitle.trim() || 'Lista de Compras — Supermercado';
@@ -135,6 +146,50 @@ export function createPdfFile(
     unit: 'mm',
     format: 'a4',
   });
+
+  if (snapshot) {
+    const doNotBuyIds: string[] = [];
+    for (const [id, entry] of Object.entries(snapshot.entries)) {
+      if (entry.doNotBuy) {
+        doNotBuyIds.push(id);
+      }
+    }
+
+    const payload: EmbeddedPdfPayload = {
+      v: 1,
+      t: listTitle.trim() || 'Lista de Supermercado',
+      b: items.map((item) => {
+        const entry = snapshot.entries[item.id];
+        return {
+          id: item.id,
+          q: item.quantity,
+          ...(entry?.selectedBrand ? { sb: entry.selectedBrand } : {}),
+          ...(entry?.customBrand ? { cb: entry.customBrand } : {}),
+          ...(entry?.useCustomBrand ? { uc: true } : {}),
+          ...(item.note ? { n: item.note } : {}),
+        };
+      }),
+      s: doNotBuyIds,
+      ...(snapshot.customProducts.length > 0
+        ? {
+            c: snapshot.customProducts.map((p) => ({
+              id: p.id,
+              cat: p.category,
+              name: p.name,
+              brand: p.defaultBrand,
+              fmt: p.format,
+            })),
+          }
+        : {}),
+    };
+
+    const encoded = encodeUtf8Base64(JSON.stringify(payload));
+    doc.setProperties({
+      title,
+      subject: 'Mi Super — Lista de Compras',
+      keywords: `${PDF_METADATA_PREFIX}${encoded}`,
+    });
+  }
 
   const totalProducts = items.length;
   const totalUnits = items.reduce((acc, item) => acc + item.quantity, 0);

@@ -8,6 +8,7 @@ import {
   Minus,
   ShoppingBasket,
   Share2,
+  FileUp,
 } from 'lucide-react';
 import { CatalogProduct, CartEntry, ExportLineItem } from '../types';
 import { formatQty, getEffectiveBrand } from '../utils/exportUtils';
@@ -23,6 +24,7 @@ interface SummaryPanelProps {
   onQuantityChange: (productId: string, nextQty: number) => void;
   onExportPdf: () => void;
   onExportExcel: () => void;
+  onImportPdf: () => void;
   onPrint: () => void;
   onClearList: () => void;
   onGoToCatalog?: () => void;
@@ -40,6 +42,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
   onQuantityChange,
   onExportPdf,
   onExportExcel,
+  onImportPdf,
   onPrint,
   onClearList,
   onGoToCatalog,
@@ -146,15 +149,26 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            disabled={totalProducts === 0}
-            onClick={onPrint}
-            className="min-h-[36px] px-3 rounded-lg text-xs font-medium text-[#3C4740] hover:bg-[#F2F4F1] disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Imprimir
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onImportPdf}
+              className="min-h-[36px] px-3 rounded-lg text-xs font-semibold text-[#157A4C] hover:bg-[#F2F9F5] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <FileUp className="w-3.5 h-3.5" />
+              Cargar PDF
+            </button>
+
+            <button
+              type="button"
+              disabled={totalProducts === 0}
+              onClick={onPrint}
+              className="min-h-[36px] px-3 rounded-lg text-xs font-medium text-[#3C4740] hover:bg-[#F2F4F1] disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Imprimir
+            </button>
+          </div>
         </div>
       </div>
 
