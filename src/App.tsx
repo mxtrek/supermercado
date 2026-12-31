@@ -82,7 +82,7 @@ export default function App() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('Todas');
-  const [onlySelectedFilter, setOnlySelectedFilter] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'buy' | 'skip'>('all');
   const [mobileTab, setMobileTab] = useState<MobileTab>('catalog');
   const [excelIncludeAll, setExcelIncludeAll] = useState(false);
   const [isAddSheetOpen, setIsAddSheetOpen] = useState(false);
@@ -172,6 +172,11 @@ export default function App() {
     [allProducts, entries]
   );
 
+  const doNotBuyCount = useMemo(
+    () => allProducts.filter((p) => Boolean(entries[p.id]?.doNotBuy)).length,
+    [allProducts, entries]
+  );
+
   const selectedCountByCategory = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const item of selectedItems) {
@@ -186,12 +191,18 @@ export default function App() {
       if (activeCategory !== 'Todas' && product.category !== activeCategory) {
         return false;
       }
-      if (onlySelectedFilter && (entries[product.id]?.quantity ?? 0) <= 0) {
+      const entry = entries[product.id];
+      const isBuy = !entry?.doNotBuy && (entry?.quantity ?? 0) > 0;
+      const isSkip = Boolean(entry?.doNotBuy);
+
+      if (statusFilter === 'buy' && !isBuy) {
+        return false;
+      }
+      if (statusFilter === 'skip' && !isSkip) {
         return false;
       }
       if (!normQuery) return true;
 
-      const entry = entries[product.id];
       const haystack = normalizeText(
         `${product.id} ${product.name} ${product.category} ${product.defaultBrand} ${
           entry?.customBrand ?? ''
@@ -199,7 +210,7 @@ export default function App() {
       );
       return haystack.includes(normQuery);
     });
-  }, [allProducts, activeCategory, onlySelectedFilter, searchQuery, entries]);
+  }, [allProducts, activeCategory, statusFilter, searchQuery, entries]);
 
   const groupedFiltered = useMemo(() => {
     const map = new Map<string, CatalogProduct[]>();
@@ -230,13 +241,33 @@ export default function App() {
 
   const handleQuantityChange = useCallback(
     (productId: string, nextQty: number) => {
+      const safeQty = Math.max(0, nextQty);
       setEntries((prev) => {
         const current = ensureEntry(prev, productId);
         return {
           ...prev,
           [productId]: {
             ...current,
-            quantity: Math.max(0, nextQty),
+            quantity: safeQty,
+            doNotBuy: safeQty > 0 ? false : current.doNotBuy,
+          },
+        };
+      });
+    },
+    [productsById]
+  );
+
+  const handleToggleDoNotBuy = useCallback(
+    (productId: string) => {
+      setEntries((prev) => {
+        const current = ensureEntry(prev, productId);
+        const nextDoNotBuy = !current.doNotBuy;
+        return {
+          ...prev,
+          [productId]: {
+            ...current,
+            doNotBuy: nextDoNotBuy,
+            quantity: nextDoNotBuy ? 0 : current.quantity,
           },
         };
       });
@@ -369,11 +400,11 @@ export default function App() {
     setEntries((prev) => {
       const next: Record<string, CartEntry> = {};
       for (const [key, entry] of Object.entries(prev)) {
-        next[key] = { ...entry, quantity: 0 };
+        next[key] = { ...entry, quantity: 0, doNotBuy: false };
       }
       return next;
     });
-    showToast('Se vaciaron las cantidades de la lista', 'info');
+    showToast('Se reinició la lista de compras', 'info');
   }, [showToast]);
 
   const handleExport = useCallback(
@@ -488,7 +519,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setOnlySelectedFilter(false);
+                  setStatusFilter('all');
                   setActiveCategory('Todas');
                 }}
                 className="hover:text-[#141916] transition-colors whitespace-nowrap shrink-0"
@@ -497,9 +528,11 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setOnlySelectedFilter((prev) => !prev)}
+                onClick={() =>
+                  setStatusFilter((prev) => (prev === 'buy' ? 'all' : 'buy'))
+                }
                 className={`transition-colors whitespace-nowrap shrink-0 ${
-                  onlySelectedFilter
+                  statusFilter === 'buy'
                     ? 'text-[#157A4C] font-semibold'
                     : 'hover:text-[#141916]'
                 }`}
@@ -575,9 +608,9 @@ export default function App() {
                   <div className="flex items-center p-1 rounded-xl bg-[#F0F2EF] shrink-0">
                     <button
                       type="button"
-                      onClick={() => setOnlySelectedFilter(false)}
-                      className={`flex-1 sm:flex-none min-h-[36px] px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                        !onlySelectedFilter
+                      onClick={() => setStatusFilter('all')}
+                      className={`flex-1 sm:flex-none min-h-[36px] px-2.5 sm:px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                        statusFilter === 'all'
                           ? 'bg-white text-[#141916] shadow-2xs'
                           : 'text-[#5A655E]'
                       }`}
@@ -586,14 +619,25 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setOnlySelectedFilter(true)}
-                      className={`flex-1 sm:flex-none min-h-[36px] px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                        onlySelectedFilter
+                      onClick={() => setStatusFilter('buy')}
+                      className={`flex-1 sm:flex-none min-h-[36px] px-2.5 sm:px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                        statusFilter === 'buy'
                           ? 'bg-white text-[#157A4C] font-semibold shadow-2xs'
                           : 'text-[#5A655E]'
                       }`}
                     >
-                      Elegidos ({selectedItems.length})
+                      Comprar ({selectedItems.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatusFilter('skip')}
+                      className={`flex-1 sm:flex-none min-h-[36px] px-2.5 sm:px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                        statusFilter === 'skip'
+                          ? 'bg-white text-[#B91C1C] font-semibold shadow-2xs'
+                          : 'text-[#5A655E]'
+                      }`}
+                    >
+                      No ({doNotBuyCount})
                     </button>
                   </div>
                 </div>
@@ -683,7 +727,7 @@ export default function App() {
                       onClick={() => {
                         setSearchQuery('');
                         setActiveCategory('Todas');
-                        setOnlySelectedFilter(false);
+                        setStatusFilter('all');
                       }}
                       className="min-h-[42px] px-4 rounded-xl border border-[#DCE1DC] text-xs font-semibold text-[#26302A]"
                     >
@@ -726,6 +770,7 @@ export default function App() {
                                 product={product}
                                 entry={entries[product.id]}
                                 onQuantityChange={handleQuantityChange}
+                                onToggleDoNotBuy={handleToggleDoNotBuy}
                                 onSelectBrand={handleSelectBrand}
                                 onCustomBrandChange={handleCustomBrandChange}
                                 onToggleCustomBrand={handleToggleCustomBrand}

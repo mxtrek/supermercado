@@ -16,6 +16,7 @@ export interface CartEntry {
   customBrand: string;
   useCustomBrand: boolean;
   note: string;
+  doNotBuy?: boolean;
 }
 
 export interface ExportLineItem {

@@ -32,9 +32,9 @@ export function buildExportItems(
 
   for (const product of products) {
     const entry = entries[product.id];
-    const quantity = entry?.quantity ?? 0;
+    const quantity = entry?.doNotBuy ? 0 : (entry?.quantity ?? 0);
 
-    if (!includeEmpty && quantity <= 0) continue;
+    if (!includeEmpty && (entry?.doNotBuy || quantity <= 0)) continue;
 
     items.push({
       id: product.id,
