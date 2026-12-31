@@ -1,0 +1,32 @@
+export interface CatalogProduct {
+  id: string;
+  category: string;
+  name: string;
+  defaultBrand: string;
+  brandOptions: string[];
+  format: string;
+  isWeighable?: boolean;
+  isCustom?: boolean;
+}
+
+export interface CartEntry {
+  productId: string;
+  quantity: number;
+  selectedBrand: string;
+  customBrand: string;
+  useCustomBrand: boolean;
+  note: string;
+}
+
+export interface ExportLineItem {
+  id: string;
+  category: string;
+  name: string;
+  brand: string;
+  format: string;
+  quantity: number;
+  note: string;
+}
+
+export type ExportFormat = 'pdf' | 'excel';
+export type MobileTab = 'catalog' | 'list';

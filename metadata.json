@@ -1,0 +1,6 @@
+{
+  "name": "Mi Super — Lista de Compras",
+  "description": "Lista de compras de supermercado diseñada para celular con selección de marca, cantidades y envío directo en PDF y Excel por WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
