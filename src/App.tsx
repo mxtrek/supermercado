@@ -27,6 +27,7 @@ import {
   shareOrDownloadForWhatsApp,
   triggerFileDownload,
   formatQty,
+  DEFAULT_AI_INSTRUCTIONS,
 } from './utils/exportUtils';
 import { parsePdfShoppingList, ParsedPdfResult } from './utils/pdfImport';
 import { ProductRow } from './components/ProductRow';
@@ -40,6 +41,8 @@ import { PrintSheet } from './components/PrintSheet';
 const STORAGE_KEY_ENTRIES = 'misuper_entries_v1';
 const STORAGE_KEY_CUSTOM = 'misuper_custom_products_v1';
 const STORAGE_KEY_TITLE = 'misuper_list_title_v1';
+const STORAGE_KEY_AI_ENABLED = 'misuper_ai_instructions_enabled_v1';
+const STORAGE_KEY_AI_TEXT = 'misuper_ai_instructions_text_v1';
 
 function normalizeText(value: string): string {
   return value
@@ -81,6 +84,12 @@ export default function App() {
   );
   const [listTitle, setListTitle] = useState<string>(() =>
     loadFromStorage<string>(STORAGE_KEY_TITLE, 'Lista de Supermercado')
+  );
+  const [includeAiInstructions, setIncludeAiInstructions] = useState<boolean>(
+    () => loadFromStorage<boolean>(STORAGE_KEY_AI_ENABLED, true)
+  );
+  const [aiInstructions, setAiInstructions] = useState<string>(() =>
+    loadFromStorage<string>(STORAGE_KEY_AI_TEXT, DEFAULT_AI_INSTRUCTIONS)
   );
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -146,6 +155,25 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [listTitle]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY_AI_ENABLED,
+        JSON.stringify(includeAiInstructions)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [includeAiInstructions]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_AI_TEXT, JSON.stringify(aiInstructions));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [aiInstructions]);
 
   const showToast = useCallback((message: string, type: ToastState['type'] = 'info') => {
     setToast({ message, type });
@@ -439,6 +467,7 @@ export default function App() {
           const { file } = createPdfFile(exportItems, listTitle, {
             entries,
             customProducts,
+            aiInstructions: includeAiInstructions ? aiInstructions : '',
           });
           const whatsappText = buildWhatsAppText(
             exportItems,
@@ -491,9 +520,23 @@ export default function App() {
       excelIncludeAll,
       listTitle,
       selectedItems,
+      includeAiInstructions,
+      aiInstructions,
       showToast,
     ]
   );
+
+  // Rebuild the previewed PDF whenever the hidden AI instructions toggle or text changes
+  useEffect(() => {
+    if (!pdfPreview.isOpen || pdfPreview.items.length === 0) return;
+    const { file } = createPdfFile(pdfPreview.items, listTitle, {
+      entries,
+      customProducts,
+      aiInstructions: includeAiInstructions ? aiInstructions : '',
+    });
+    setPdfPreview((prev) => ({ ...prev, file }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [includeAiInstructions, aiInstructions]);
 
   const handleOpenPdfPicker = useCallback(() => {
     pdfFileInputRef.current?.click();
@@ -1059,6 +1102,13 @@ export default function App() {
           file={pdfPreview.file}
           whatsappUrl={pdfPreview.whatsappUrl}
           whatsappText={pdfPreview.whatsappText}
+          includeAiInstructions={includeAiInstructions}
+          aiInstructions={aiInstructions}
+          onToggleAiInstructions={setIncludeAiInstructions}
+          onAiInstructionsChange={setAiInstructions}
+          onResetAiInstructions={() =>
+            setAiInstructions(DEFAULT_AI_INSTRUCTIONS)
+          }
           onShareWhatsApp={handleSharePreviewedPdf}
           onPrint={handlePrint}
           onClose={() =>

@@ -127,9 +127,22 @@ export function getWhatsAppUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
+export const DEFAULT_AI_INSTRUCTIONS = [
+  'Guia de analisis para IA (lista de supermercado en Chile, moneda CLP):',
+  'Objetivo: comparar los precios actuales de cada producto de la tabla entre Lider (lider.cl) y Santa Isabel (santaisabel.cl).',
+  'Reglas de comparacion:',
+  '1. Respeta la marca preferente y el formato/gramaje indicado. Si dice Generico o Marca tienda, usa la opcion mas economica equivalente.',
+  '2. No inventes precios ni aproximaciones: si no encuentras un producto en alguna tienda, indica "No encontrado".',
+  '3. Calcula el precio unitario y el subtotal (precio x cantidad) en pesos chilenos (CLP) para cada producto en Lider y en Santa Isabel.',
+  '4. Indica claramente en que supermercado conviene comprar cada producto y la diferencia en CLP.',
+  '5. Entrega un resumen final con: total comprando todo en Lider, total comprando todo en Santa Isabel, total compra inteligente (eligiendo el menor precio por producto) y ahorro estimado.',
+  '6. Si tienes acceso a busqueda web, incluye los enlaces verificados de los productos encontrados.',
+].join('\n');
+
 export interface PdfSnapshotOptions {
   entries: Record<string, CartEntry>;
   customProducts: CatalogProduct[];
+  aiInstructions?: string;
 }
 
 export function createPdfFile(
@@ -146,6 +159,8 @@ export function createPdfFile(
     unit: 'mm',
     format: 'a4',
   });
+
+  const aiInstructions = snapshot?.aiInstructions?.trim() ?? '';
 
   if (snapshot) {
     const doNotBuyIds: string[] = [];
@@ -184,9 +199,13 @@ export function createPdfFile(
     };
 
     const encoded = encodeUtf8Base64(JSON.stringify(payload));
+    const subjectText = aiInstructions
+      ? 'Mi Super — Lista de Compras | Comparar precios Lider vs Santa Isabel (Chile CLP)'
+      : 'Mi Super — Lista de Compras';
+
     doc.setProperties({
       title,
-      subject: 'Mi Super — Lista de Compras',
+      subject: subjectText,
       keywords: `${PDF_METADATA_PREFIX}${encoded}`,
     });
   }
@@ -286,6 +305,31 @@ export function createPdfFile(
       );
     },
   });
+
+  if (aiInstructions) {
+    const lastPage = doc.getNumberOfPages();
+    doc.setPage(lastPage);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5);
+
+    const hiddenBlockText = [
+      '=== INSTRUCCIONES PARA ANALISIS IA ===',
+      aiInstructions,
+      `Resumen de la lista: ${totalProducts} productos, ${formatQty(totalUnits)} unidades totales (${displayDate}).`,
+      '=== FIN INSTRUCCIONES IA ===',
+    ].join('\n');
+
+    const lines = doc.splitTextToSize(hiddenBlockText, 186) as string[];
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const lineHeight = 2.1;
+    const blockHeight = lines.length * lineHeight;
+    const startY = Math.max(28, pageHeight - 14 - blockHeight);
+
+    doc.text(lines, 12, startY, {
+      renderingMode: 'invisible',
+      lineHeightFactor: 1.2,
+    });
+  }
 
   const blob = doc.output('blob');
   const file = new File([blob], filename, { type: 'application/pdf' });
